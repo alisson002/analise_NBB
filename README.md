@@ -611,13 +611,13 @@ analise_NBB/
 
 O arquivo **`dados_NBB.ipynb`** contem o algoritmo que acessa os dados diretamente pela **API do Kaggle**, sem necessidade de download manual. Os dados sao baixados para um diretorio temporario (`/tmp/nbb`) e carregados em memoria com Pandas — nenhum arquivo permanece salvo em disco.
 
-Para utilizar, configure sua chave de API no arquivo `.env`:
+Para utilizar, crie e configure sua chave de API no arquivo `.env`:
 
 ```
 KAGGLE_API_TOKEN=seu_token_aqui
 ```
 
-> O `.env` esta incluido no `.gitignore` e **nao sera enviado ao GitHub**, protegendo suas credenciais.
+> O `.env` deve ser incluido no `.gitignore` para **nao ser enviado ao GitHub**, protegendo suas credenciais.
 
 ## Tecnologias Utilizadas
 
@@ -631,7 +631,8 @@ KAGGLE_API_TOKEN=seu_token_aqui
 1. Clone o repositorio
 2. Crie o arquivo `.env` na raiz e adicione seu token do Kaggle
 3. Execute `dados_NBB.ipynb` para baixar os dados via API
-4. Abra `analise_nbb.ipynb` e execute as celulas sequencialmente
+4. Se preferir usar pela API configure `analise_nbb.ipynb` para isso. Se for baixar localmente acesse o dataset online, faça o download e coloque os arquivos na pasta do projeto.
+5. Abra `analise_nbb.ipynb` e execute as celulas sequencialmente
 
 ---
 
