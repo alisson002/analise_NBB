@@ -1,0 +1,9 @@
+Dataset URL: https://www.kaggle.com/datasets/gabrielpastorello/novo-basquete-brasil-nbb-stats-all-seasons
+Downloading novo-basquete-brasil-nbb-stats-all-seasons.zip to /tmp/nbb
+
+---
+100%|██████████| 313k/313k [00:00<00:00, 559kB/s]
+
+---
+
+[]

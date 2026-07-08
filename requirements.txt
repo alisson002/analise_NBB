@@ -1,2 +1,8 @@
 streamlit
 plotly
+pandas
+numpy
+kaggle
+python-dotenv
+openpyxl
+jupyter
