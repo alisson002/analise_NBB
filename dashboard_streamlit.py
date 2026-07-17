@@ -7,7 +7,6 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -178,6 +177,12 @@ def load_data():
     df.columns = [c.strip().replace('\ufeff', '') for c in df.columns]
     df_class.columns = [c.strip().replace('\ufeff', '') for c in df_class.columns]
 
+    # Limpeza (ver README — "Limitacoes conhecidas dos dados"):
+    # 1) remove 6 linhas invalidas (Jogador '#', uma delas com Equipe '0')
+    df = df[df['Jogador'] != '#'].reset_index(drop=True)
+    # 2) descarta colunas 100% duplicadas de PTS_TOTAL / PTS_PORJOGO
+    df = df.drop(columns=[c for c in ('Pts_TOTAL', 'Pts_PORJOGO') if c in df.columns])
+
     return df, df_class
 
 
@@ -297,11 +302,17 @@ if page == "🏠 Visao Geral":
     with c1:
         st.markdown(kpi_card(n_temporadas, "Total de Temporadas"), unsafe_allow_html=True)
     with c2:
-        st.markdown(kpi_card(f"{n_jogadores:,}".replace(",", "."), "Jogadores Unicos"), unsafe_allow_html=True)
+        st.markdown(kpi_card(f"{n_jogadores:,}".replace(",", "."), "Nomes de Jogadores"), unsafe_allow_html=True)
     with c3:
         st.markdown(kpi_card(n_equipes, "Equipes"), unsafe_allow_html=True)
     with c4:
-        st.markdown(kpi_card(f"{n_registros:,}".replace(",", "."), "Total de Registros"), unsafe_allow_html=True)
+        st.markdown(kpi_card(f"{n_registros:,}".replace(",", "."), "Registros Validos"), unsafe_allow_html=True)
+
+    st.caption(
+        "⚠️ A base identifica atletas apenas pelo primeiro nome/apelido — nomes comuns (Alex, Jefferson, Arthur, "
+        "Mineiro) agregam mais de um jogador; contagens e rankings por jogador sao 'por nome'. "
+        "Os registros ja excluem 6 linhas invalidas (Jogador = '#')."
+    )
 
     divider()
 
@@ -316,8 +327,7 @@ if page == "🏠 Visao Geral":
 
         fig_titulos = px.bar(
             campeoes, x='Titulos', y='Equipe', orientation='h',
-            color='Titulos',
-            color_continuous_scale=[[0, '#FFA07A'], [1, '#FF6B35']],
+            color_discrete_sequence=['#FF6B35'],
             text='Titulos',
         )
         fig_titulos.update_traces(textposition='outside', textfont=dict(color='#e0e0e0', size=14))
@@ -337,8 +347,7 @@ if page == "🏠 Visao Geral":
         )
         fig_mvps = px.bar(
             mvps_equipe, x='total_mvps', y='Equipe', orientation='h',
-            color='total_mvps',
-            color_continuous_scale=[[0, '#4ECDC4'], [1, '#FF6B35']],
+            color_discrete_sequence=['#FF6B35'],
             text='total_mvps',
         )
         fig_mvps.update_traces(textposition='outside', textfont=dict(color='#e0e0e0', size=14))
@@ -350,18 +359,17 @@ if page == "🏠 Visao Geral":
 
     # ── Nivel Tecnico da Liga (Q13 - grafico de linha) ──
     section_header("📈 Nivel Tecnico da Liga por Temporada (Q13)")
-    st.markdown("*Indice composto baseado na eficiencia, pontuacao e aproveitamento de 2 e 3 pontos (escala 0-1).*")
+    st.markdown("*Indice composto baseado na eficiencia, pontuacao e aproveitamento de 2 e 3 pontos — soma dos componentes normalizados (escala 0–4), como no notebook.*")
 
     filtro_tecnico = df[df['JO_TOTAL'] >= 15]
     nivel_tecnico = (
         filtro_tecnico.groupby('Temporada')
         .agg(
             media_ef=('EF_PORJOGO', 'mean'),
-            media_pts=('Pts_PORJOGO', 'mean'),
+            media_pts=('PTS_PORJOGO', 'mean'),
             media_2p_pct=('2P%_PORJOGO', 'mean'),
             media_3p_pct=('3P%_PORJOGO', 'mean'),
         )
-        .round(2)
     )
     for col in ['media_ef', 'media_pts', 'media_2p_pct', 'media_3p_pct']:
         rng = nivel_tecnico[col].max() - nivel_tecnico[col].min()
@@ -371,8 +379,8 @@ if page == "🏠 Visao Geral":
             nivel_tecnico[f'{col}_norm'] = (nivel_tecnico[col] - nivel_tecnico[col].min()) / rng
 
     nivel_tecnico['indice_qualidade'] = (
-        (nivel_tecnico['media_ef_norm'] + nivel_tecnico['media_pts_norm'] +
-         nivel_tecnico['media_2p_pct_norm'] + nivel_tecnico['media_3p_pct_norm']) / 4
+        nivel_tecnico['media_ef_norm'] + nivel_tecnico['media_pts_norm'] +
+        nivel_tecnico['media_2p_pct_norm'] + nivel_tecnico['media_3p_pct_norm']
     ).round(3)
 
     nt = nivel_tecnico.reset_index()
@@ -423,8 +431,7 @@ elif page == "🏆 Ranking de Jogadores":
 
     fig_q1 = px.bar(
         top_pontuadores, x='Pontos_Acumulados', y='Jogador', orientation='h',
-        color='Pontos_Acumulados',
-        color_continuous_scale=[[0, '#FFA07A'], [0.5, '#FF6B35'], [1, '#FFD700']],
+        color_discrete_sequence=['#FF6B35'],
         text='Pontos_Acumulados',
     )
     fig_q1.update_traces(
@@ -432,33 +439,45 @@ elif page == "🏆 Ranking de Jogadores":
         textfont=dict(color='#e0e0e0', size=13),
     )
     fig_q1.update_coloraxes(showscale=False)
-    apply_chart_layout(fig_q1, "Top 10 Maiores Pontuadores da Historia do NBB", height=480, showlegend=False)
+    apply_chart_layout(fig_q1, "Top 10 Maiores Pontuadores da Historia do NBB (por nome)", height=480, showlegend=False)
     st.plotly_chart(fig_q1, use_container_width=True)
+
+    st.markdown(info_card(
+        "⚠️ Limitacao dos dados",
+        "A coluna <strong>Jogador</strong> traz apenas o primeiro nome/apelido. Os nomes <strong>Alex, Jefferson, "
+        "Arthur e Mineiro</strong> comprovadamente agregam mais de um atleta (equipes diferentes na mesma temporada). "
+        "Leia este ranking como <strong>pontos acumulados por nome</strong>.",
+    ), unsafe_allow_html=True)
 
     divider()
 
     # ── Q2: Recordes de DD e TD ──
     section_header("📋 Recordes de Duplos-Duplos e Triplos-Duplos (Q2)")
 
-    # DD record
-    dd_record = df.loc[df['DD_TOTAL'].idxmax()]
-    # TD record
-    td_record = df.loc[df['TD_TOTAL'].idxmax()]
+    # Recordes incluem todos os empatados no valor maximo (o recorde de TD e do
+    # mesmo Georginho em duas temporadas: 2019-20 e 2020-21)
+    dd_records = df[df['DD_TOTAL'] == df['DD_TOTAL'].max()]
+    td_records = df[df['TD_TOTAL'] == df['TD_TOTAL'].max()]
+
+    def _record_info(rows):
+        nomes = ' / '.join(dict.fromkeys(rows['Jogador']))
+        detalhe = '<br>'.join(f"{r['Equipe']} — {r['Temporada']}" for _, r in rows.iterrows())
+        return nomes, detalhe
 
     col_dd, col_td = st.columns(2)
     with col_dd:
+        nomes_dd, det_dd = _record_info(dd_records)
         st.markdown(info_card(
             "🥇 Recorde de Duplos-Duplos em uma Temporada",
-            f"<strong>{dd_record['Jogador']}</strong> — {dd_record['Equipe']}<br>"
-            f"Temporada: {dd_record['Temporada']}",
-            big_number=f"{int(dd_record['DD_TOTAL'])} DD",
+            f"<strong>{nomes_dd}</strong><br>{det_dd}",
+            big_number=f"{int(dd_records['DD_TOTAL'].iloc[0])} DD",
         ), unsafe_allow_html=True)
     with col_td:
+        nomes_td, det_td = _record_info(td_records)
         st.markdown(info_card(
             "🥇 Recorde de Triplos-Duplos em uma Temporada",
-            f"<strong>{td_record['Jogador']}</strong> — {td_record['Equipe']}<br>"
-            f"Temporada: {td_record['Temporada']}",
-            big_number=f"{int(td_record['TD_TOTAL'])} TD",
+            f"<strong>{nomes_td}</strong><br>{det_td}",
+            big_number=f"{int(td_records['TD_TOTAL'].iloc[0])} TD",
         ), unsafe_allow_html=True)
 
     divider()
@@ -486,8 +505,7 @@ elif page == "🏆 Ranking de Jogadores":
         ast_chart = top_assistentes.sort_values('AS_PORJOGO', ascending=True)
         fig_q3 = px.bar(
             ast_chart, x='AS_PORJOGO', y='Jogador', orientation='h',
-            color='AS_PORJOGO',
-            color_continuous_scale=[[0, '#4ECDC4'], [1, '#FF6B35']],
+            color_discrete_sequence=['#FF6B35'],
             text=ast_chart['AS_PORJOGO'].apply(lambda x: f"{x:.2f}"),
             hover_data=['Equipe', 'Temporada', 'JO_TOTAL'],
         )
@@ -502,7 +520,7 @@ elif page == "🏆 Ranking de Jogadores":
     section_header("🌟 MVPs do NBB — Todas as Temporadas (Q5)")
 
     mvps_all = df[df['MVP'] == 1.0][
-        ['Jogador', 'Equipe', 'Temporada', 'Pts_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO', 'JO_TOTAL']
+        ['Jogador', 'Equipe', 'Temporada', 'PTS_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO', 'JO_TOTAL']
     ].sort_values('Temporada', ascending=False).reset_index(drop=True)
     mvps_all.index = range(1, len(mvps_all) + 1)
 
@@ -516,7 +534,7 @@ elif page == "🏆 Ranking de Jogadores":
     mvp_multi = (
         df[df['MVP'] == 1.0]
         .groupby('Jogador')
-        .agg(total_mvps=('MVP', 'count'), temporadas=('Temporada', lambda x: ', '.join(x)))
+        .agg(total_mvps=('MVP', 'count'), temporadas=('Temporada', lambda x: ', '.join(sorted(x))))
         .query('total_mvps > 1')
         .sort_values('total_mvps', ascending=False)
         .reset_index()
@@ -535,19 +553,19 @@ elif page == "🏆 Ranking de Jogadores":
     st.markdown("*Z-scores de pontos, rebotes, assistencias e eficiencia por jogo, normalizados dentro de cada temporada.*")
 
     df_dom = df[df['JO_TOTAL'] >= 20].copy()
-    for col in ['Pts_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO']:
+    for col in ['PTS_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO']:
         media = df_dom.groupby('Temporada')[col].transform('mean')
         std = df_dom.groupby('Temporada')[col].transform('std')
         df_dom[f'z_{col}'] = (df_dom[col] - media) / std
 
     df_dom['Indice_Dominancia'] = (
-        df_dom['z_Pts_PORJOGO'] + df_dom['z_RT_PORJOGO'] +
+        df_dom['z_PTS_PORJOGO'] + df_dom['z_RT_PORJOGO'] +
         df_dom['z_AS_PORJOGO'] + df_dom['z_EF_PORJOGO']
     ).round(3)
 
     top_dom = (
-        df_dom.nlargest(10, 'Indice_Dominancia')
-        [['Jogador', 'Equipe', 'Temporada', 'Pts_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO', 'Indice_Dominancia']]
+        df_dom.sort_values(['Indice_Dominancia', 'Jogador', 'Temporada'], ascending=[False, True, True]).head(10)
+        [['Jogador', 'Equipe', 'Temporada', 'PTS_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO', 'Indice_Dominancia']]
         .reset_index(drop=True)
     )
     top_dom_chart = top_dom.sort_values('Indice_Dominancia', ascending=True)
@@ -557,13 +575,12 @@ elif page == "🏆 Ranking de Jogadores":
         x='Indice_Dominancia',
         y=top_dom_chart.apply(lambda r: f"{r['Jogador']} ({r['Temporada']})", axis=1),
         orientation='h',
-        color='Indice_Dominancia',
-        color_continuous_scale=[[0, '#4ECDC4'], [0.5, '#FFD700'], [1, '#FF6B35']],
+        color_discrete_sequence=['#FF6B35'],
         text=top_dom_chart['Indice_Dominancia'].apply(lambda x: f"{x:.3f}"),
         hover_data={
             'Indice_Dominancia': False,
         },
-        custom_data=['Jogador', 'Equipe', 'Temporada', 'Pts_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO'],
+        custom_data=['Jogador', 'Equipe', 'Temporada', 'PTS_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO'],
     )
     fig_q15.update_traces(
         textposition='outside', textfont=dict(color='#e0e0e0', size=12),
@@ -604,46 +621,36 @@ elif page == "📊 Analise Tatica":
         .reset_index()
     )
 
-    fig_q4 = make_subplots(specs=[[{"secondary_y": True}]])
+    col_q4a, col_q4b = st.columns(2)
 
-    fig_q4.add_trace(
-        go.Bar(
-            x=evolucao_3p['Temporada'],
-            y=evolucao_3p['media_3pt_tentados'],
-            name='Tentativas de 3pts/Jogo',
+    with col_q4a:
+        fig_q4a = go.Figure(go.Bar(
+            x=evolucao_3p['Temporada'], y=evolucao_3p['media_3pt_tentados'],
             marker_color='#FF6B35',
-            opacity=0.8,
             hovertemplate='<b>%{x}</b><br>Tentativas: %{y:.2f}<extra></extra>',
-        ),
-        secondary_y=False,
-    )
-    fig_q4.add_trace(
-        go.Scatter(
-            x=evolucao_3p['Temporada'],
-            y=evolucao_3p['media_aproveitamento_3p'],
-            name='Aproveitamento 3P (%)',
-            line=dict(color='#FFD700', width=3),
-            marker=dict(size=8, color='#FFD700'),
-            hovertemplate='<b>%{x}</b><br>Aproveitamento: %{y:.2f}%<extra></extra>',
-        ),
-        secondary_y=True,
-    )
+        ))
+        apply_chart_layout(fig_q4a, "Tentativas de 3 Pontos por Jogo", height=420, showlegend=False)
+        fig_q4a.update_xaxes(tickangle=-45)
+        fig_q4a.update_yaxes(title_text='Tentativas por jogo', rangemode='tozero')
+        st.plotly_chart(fig_q4a, use_container_width=True)
 
-    fig_q4.update_yaxes(title_text="Tentativas de 3pts/Jogo", secondary_y=False, gridcolor='rgba(255,255,255,0.05)')
-    fig_q4.update_yaxes(title_text="Aproveitamento 3P (%)", secondary_y=True, gridcolor='rgba(255,255,255,0.05)')
-    fig_q4.update_xaxes(gridcolor='rgba(255,255,255,0.05)')
-    fig_q4.update_layout(
-        title=dict(text="Evolucao do Arremesso de 3 Pontos no NBB", font=dict(size=16, color='#e0e0e0'), x=0.5),
-        plot_bgcolor=BG_TRANSPARENT,
-        paper_bgcolor=BG_TRANSPARENT,
-        font=dict(color='#a0a0a0', size=12),
-        height=480,
-        template='plotly_dark',
-        legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1),
-        margin=dict(l=60, r=60, t=80, b=50),
-        hoverlabel=dict(bgcolor='#1a1a2e', font_size=13, font_color='#e0e0e0'),
+    with col_q4b:
+        fig_q4b = go.Figure(go.Scatter(
+            x=evolucao_3p['Temporada'], y=evolucao_3p['media_aproveitamento_3p'],
+            mode='lines+markers', line=dict(color='#4ECDC4', width=3), marker=dict(size=8, color='#4ECDC4'),
+            hovertemplate='<b>%{x}</b><br>Aproveitamento: %{y:.2f}%<extra></extra>',
+        ))
+        apply_chart_layout(fig_q4b, "Aproveitamento de 3 Pontos (%)", height=420, showlegend=False)
+        fig_q4b.update_xaxes(tickangle=-45)
+        fig_q4b.update_yaxes(title_text='Aproveitamento (%)')
+        st.plotly_chart(fig_q4b, use_container_width=True)
+
+    st.caption(
+        f"Tentativas por jogo subiram de {evolucao_3p['media_3pt_tentados'].iloc[0]:.2f} (2008-09) para "
+        f"{evolucao_3p['media_3pt_tentados'].iloc[-1]:.2f} (2021-22) — alta de "
+        f"{(evolucao_3p['media_3pt_tentados'].iloc[-1] / evolucao_3p['media_3pt_tentados'].iloc[0] - 1) * 100:.0f}% — "
+        f"enquanto o aproveitamento seguiu estavel, em torno de {evolucao_3p['media_aproveitamento_3p'].mean():.0f}%."
     )
-    st.plotly_chart(fig_q4, use_container_width=True)
 
     divider()
 
@@ -651,25 +658,25 @@ elif page == "📊 Analise Tatica":
     section_header("📉 Correlacao: Eficiencia vs Pontuacao (Q6)")
 
     filtro_jogos = df[df['JO_TOTAL'] >= 15].copy()
-    correlacao_ef_pts = filtro_jogos['EF_PORJOGO'].corr(filtro_jogos['Pts_PORJOGO'])
+    correlacao_ef_pts = filtro_jogos['EF_PORJOGO'].corr(filtro_jogos['PTS_PORJOGO'])
 
     col_corr_info, col_corr_chart = st.columns([1, 2.5])
     with col_corr_info:
         st.markdown(info_card(
             "Correlacao de Pearson",
-            "Eficiencia por jogo vs Pontos por jogo.<br><br>"
-            "Uma correlacao de <strong>0.92</strong> indica que pontuacao e o principal "
-            "componente da eficiencia, mas nao o unico.",
+            f"Eficiencia por jogo vs Pontos por jogo.<br><br>"
+            f"Uma correlacao de <strong>{correlacao_ef_pts:.2f}</strong> indica que pontuacao e o principal "
+            f"componente da eficiencia, mas nao o unico.",
             big_number=f"{correlacao_ef_pts:.4f}",
         ), unsafe_allow_html=True)
 
         # Jogadores de impacto silencioso
         mediana_ef = filtro_jogos['EF_PORJOGO'].median()
-        mediana_pts = filtro_jogos['Pts_PORJOGO'].median()
+        mediana_pts = filtro_jogos['PTS_PORJOGO'].median()
         silenciosos = filtro_jogos[
-            (filtro_jogos['EF_PORJOGO'] > mediana_ef * 1.3) &
-            (filtro_jogos['Pts_PORJOGO'] < mediana_pts)
-        ].nlargest(3, 'EF_PORJOGO')[['Jogador', 'Equipe', 'Temporada', 'EF_PORJOGO', 'Pts_PORJOGO']]
+            (filtro_jogos['EF_PORJOGO'] > mediana_ef * 1.5) &
+            (filtro_jogos['PTS_PORJOGO'] < mediana_pts)
+        ].nlargest(3, 'EF_PORJOGO')[['Jogador', 'Equipe', 'Temporada', 'EF_PORJOGO', 'PTS_PORJOGO']]
 
         if len(silenciosos) > 0:
             st.markdown(info_card(
@@ -679,10 +686,10 @@ elif page == "📊 Analise Tatica":
 
     with col_corr_chart:
         fig_q6 = px.scatter(
-            filtro_jogos, x='Pts_PORJOGO', y='EF_PORJOGO',
+            filtro_jogos, x='PTS_PORJOGO', y='EF_PORJOGO',
             color_discrete_sequence=['#FF6B35'],
             opacity=0.5,
-            labels={'Pts_PORJOGO': 'Pontos por Jogo', 'EF_PORJOGO': 'Eficiencia por Jogo'},
+            labels={'PTS_PORJOGO': 'Pontos por Jogo', 'EF_PORJOGO': 'Eficiencia por Jogo'},
             hover_data=['Jogador', 'Equipe', 'Temporada'],
         )
         fig_q6.update_traces(
@@ -690,8 +697,8 @@ elif page == "📊 Analise Tatica":
             selector=dict(mode='markers'),
         )
         # Trendline manual com numpy (sem statsmodels)
-        x_vals = filtro_jogos['Pts_PORJOGO'].dropna().values
-        y_vals = filtro_jogos.loc[filtro_jogos['Pts_PORJOGO'].notna(), 'EF_PORJOGO'].values
+        x_vals = filtro_jogos['PTS_PORJOGO'].dropna().values
+        y_vals = filtro_jogos.loc[filtro_jogos['PTS_PORJOGO'].notna(), 'EF_PORJOGO'].values
         mask = ~np.isnan(x_vals) & ~np.isnan(y_vals)
         coeffs = np.polyfit(x_vals[mask], y_vals[mask], 1)
         x_line = np.linspace(x_vals[mask].min(), x_vals[mask].max(), 100)
@@ -710,7 +717,7 @@ elif page == "📊 Analise Tatica":
     df_bre['BR_ER_ratio'] = (df_bre['BR_TOTAL'] / df_bre['ER_TOTAL']).round(2)
 
     top_br_er = (
-        df_bre.nlargest(10, 'BR_ER_ratio')
+        df_bre.sort_values(['BR_ER_ratio', 'BR_TOTAL', 'Jogador'], ascending=[False, False, True]).head(10)
         [['Jogador', 'Equipe', 'Temporada', 'BR_TOTAL', 'ER_TOTAL', 'BR_ER_ratio', 'JO_TOTAL']]
         .reset_index(drop=True)
     )
@@ -722,8 +729,7 @@ elif page == "📊 Analise Tatica":
         x='BR_ER_ratio',
         y=top_br_chart.apply(lambda r: f"{r['Jogador']} ({r['Temporada']})", axis=1),
         orientation='h',
-        color='BR_ER_ratio',
-        color_continuous_scale=[[0, '#45B7D1'], [1, '#FF6B35']],
+        color_discrete_sequence=['#FF6B35'],
         text=top_br_chart['BR_ER_ratio'].apply(lambda x: f"{x:.2f}"),
         hover_data=['Equipe', 'BR_TOTAL', 'ER_TOTAL', 'JO_TOTAL'],
     )
@@ -732,6 +738,12 @@ elif page == "📊 Analise Tatica":
     fig_q7.update_layout(yaxis_title='')
     apply_chart_layout(fig_q7, "Melhor Relacao BR/ER — Defensores Mais Inteligentes", height=480, showlegend=False)
     st.plotly_chart(fig_q7, use_container_width=True)
+
+    st.caption(
+        f"Desempate: razao, depois total de bolas recuperadas e nome. A mediana da liga e "
+        f"{df_bre['BR_ER_ratio'].median():.2f} — a maioria dos jogadores comete mais erros do que recupera bolas; "
+        "razoes acima de 1 ja indicam defesa limpa."
+    )
 
     divider()
 
@@ -776,9 +788,10 @@ elif page == "📊 Analise Tatica":
             "📊 Comparacao Top 4 vs Demais",
             f"<strong>Top 4:</strong> {media_top4:.2f} BR/equipe<br>"
             f"<strong>Demais:</strong> {media_demais:.2f} BR/equipe<br>"
-            f"<strong>Diferenca:</strong> {diferenca:.2f}<br><br>"
-            "Surpreendentemente, os times do Top 4 nao roubam significativamente "
-            "mais bolas que os demais — indicando que defesa ativa nao e o unico diferencial.",
+            f"<strong>Diferenca:</strong> {diferenca:.2f} "
+            f"({(media_top4 / media_demais - 1) * 100:+.1f}%)<br><br>"
+            "O dado <strong>refuta a hipotese</strong>: os times do Top 4 recuperam ate <em>menos</em> bolas "
+            "que os demais. Roubo de bola, isoladamente, nao e o diferencial competitivo dos melhores times.",
         ), unsafe_allow_html=True)
 
 
@@ -792,15 +805,15 @@ elif page == "👥 Analise de Times":
 
     # ── Q8: Jogador mais eficiente vs Campeao ──
     section_header("🏅 Jogador Mais Eficiente vs Time Campeao (Q8)")
-    st.markdown("*O jogador mais eficiente da temporada jogava no time campeao?*")
+    st.markdown("*O jogador mais eficiente da temporada (eficiencia por jogo, min. 15 jogos) jogava no time campeao?*")
 
     mais_eficiente = (
         df[df['JO_TOTAL'] >= 15]
-        .sort_values(['Temporada', 'EF_TOTAL'], ascending=[True, False])
+        .sort_values(['Temporada', 'EF_PORJOGO'], ascending=[True, False])
         .groupby('Temporada')
         .first()
         .reset_index()
-        [['Jogador', 'Equipe', 'Temporada', 'EF_TOTAL']]
+        [['Jogador', 'Equipe', 'Temporada', 'EF_PORJOGO']]
     )
     campeoes_temp = (
         df_class[df_class['Classificação'] == 1][['Equipe', 'Temporada']]
@@ -818,8 +831,8 @@ elif page == "👥 Analise de Times":
     ), unsafe_allow_html=True)
 
     # Tabela com cores
-    comp_display = comp[['Jogador', 'Equipe', 'Temporada', 'EF_TOTAL', 'Equipe_Campea', 'No_Campeao']].copy()
-    comp_display.columns = ['Jogador', 'Equipe', 'Temporada', 'Eficiencia Total', 'Campeao', 'No Campeao?']
+    comp_display = comp[['Jogador', 'Equipe', 'Temporada', 'EF_PORJOGO', 'Equipe_Campea', 'No_Campeao']].copy()
+    comp_display.columns = ['Jogador', 'Equipe', 'Temporada', 'Eficiencia/Jogo', 'Campeao', 'No Campeao?']
     comp_display['No Campeao?'] = comp_display['No Campeao?'].map({True: '✅ Sim', False: '❌ Nao'})
 
     st.markdown(df_to_html_table(comp_display), unsafe_allow_html=True)
@@ -830,10 +843,10 @@ elif page == "👥 Analise de Times":
     section_header("📈 Media de Pontos do Elenco vs Aproveitamento (Q9)")
 
     media_time = (
-        df.groupby(['Equipe', 'Temporada'])['Pts_PORJOGO']
+        df[df['JO_TOTAL'] >= 10].groupby(['Equipe', 'Temporada'])['PTS_PORJOGO']
         .mean()
         .reset_index()
-        .rename(columns={'Pts_PORJOGO': 'Media_Pts_Time'})
+        .rename(columns={'PTS_PORJOGO': 'Media_Pts_Time'})
     )
     merge_q9 = media_time.merge(df_class, on=['Equipe', 'Temporada'], how='inner')
     corr_q9 = merge_q9['Media_Pts_Time'].corr(merge_q9['AP(%)'])
@@ -879,12 +892,12 @@ elif page == "👥 Analise de Times":
     st.markdown("*Na mesma temporada, entre jogadores com minimo de 20 jogos.*")
 
     filtro20 = df[df['JO_TOTAL'] >= 20].copy()
-    filtro20['rank_pts'] = filtro20.groupby('Temporada')['Pts_PORJOGO'].rank(ascending=False, method='min')
+    filtro20['rank_pts'] = filtro20.groupby('Temporada')['PTS_PORJOGO'].rank(ascending=False, method='min')
     filtro20['rank_ast'] = filtro20.groupby('Temporada')['AS_PORJOGO'].rank(ascending=False, method='min')
 
     duplo_top10 = (
         filtro20[(filtro20['rank_pts'] <= 10) & (filtro20['rank_ast'] <= 10)]
-        [['Jogador', 'Equipe', 'Temporada', 'Pts_PORJOGO', 'AS_PORJOGO', 'rank_pts', 'rank_ast']]
+        [['Jogador', 'Equipe', 'Temporada', 'PTS_PORJOGO', 'AS_PORJOGO', 'rank_pts', 'rank_ast']]
         .sort_values('Temporada')
         .reset_index(drop=True)
     )
@@ -896,17 +909,17 @@ elif page == "👥 Analise de Times":
 
     # Bubble chart
     fig_q11 = px.scatter(
-        duplo_top10, x='Pts_PORJOGO', y='AS_PORJOGO',
-        size=duplo_top10['rank_pts'].apply(lambda x: 11 - x) + duplo_top10['rank_ast'].apply(lambda x: 11 - x),
-        color='Temporada',
-        color_discrete_sequence=COLORS,
-        hover_data=['Jogador', 'Equipe', 'rank_pts', 'rank_ast'],
-        labels={'Pts_PORJOGO': 'Pontos por Jogo', 'AS_PORJOGO': 'Assistencias por Jogo'},
+        duplo_top10, x='PTS_PORJOGO', y='AS_PORJOGO',
+        color_discrete_sequence=['#FF6B35'],
+        hover_data=['Equipe', 'Temporada', 'rank_pts', 'rank_ast'],
+        labels={'PTS_PORJOGO': 'Pontos por Jogo', 'AS_PORJOGO': 'Assistencias por Jogo'},
         text='Jogador',
     )
-    fig_q11.update_traces(textposition='top center', textfont=dict(size=10, color='#e0e0e0'))
-    apply_chart_layout(fig_q11, "Jogadores Mais Completos Ofensivamente", height=520)
-    fig_q11.update_layout(legend=dict(font=dict(size=10)))
+    fig_q11.update_traces(
+        marker=dict(size=12, line=dict(width=1, color='#0E1117')),
+        textposition='top center', textfont=dict(size=10, color='#e0e0e0'),
+    )
+    apply_chart_layout(fig_q11, "Jogadores Mais Completos Ofensivamente", height=520, showlegend=False)
     st.plotly_chart(fig_q11, use_container_width=True)
 
     # Tabela
@@ -944,8 +957,7 @@ elif page == "👥 Analise de Times":
         )
         fig_q14 = px.bar(
             mvps_equipe, x='total_mvps', y='Equipe', orientation='h',
-            color='total_mvps',
-            color_continuous_scale=[[0, '#4ECDC4'], [1, '#FF6B35']],
+            color_discrete_sequence=['#FF6B35'],
             text='total_mvps',
         )
         fig_q14.update_traces(textposition='outside', textfont=dict(color='#e0e0e0', size=14))
@@ -957,8 +969,9 @@ elif page == "👥 Analise de Times":
         st.markdown(info_card(
             "📊 Classificacao Media do Time do MVP",
             f"Os MVPs jogam em times que terminam, em media, na "
-            f"<strong>{class_media:.1f}a posicao</strong> — indicando que o premio "
-            "individual esta fortemente associado ao sucesso coletivo.",
+            f"<strong>{class_media:.1f}a posicao</strong> — e em "
+            f"<strong>{int((mvp_class['Classificação'] == 1).sum())} de {len(mvp_class)}</strong> temporadas "
+            "o MVP estava no 1o colocado. O premio individual anda junto do sucesso coletivo.",
             big_number=f"{class_media:.1f}o lugar",
         ), unsafe_allow_html=True)
 
@@ -985,14 +998,14 @@ elif page == "📈 Consistencia e Evolucao":
         .groupby('Jogador')
         .agg(
             temporadas=('Temporada', 'count'),
-            media_pts=('Pts_PORJOGO', 'mean'),
-            desvio_pts=('Pts_PORJOGO', 'std'),
+            media_pts=('PTS_PORJOGO', 'mean'),
+            desvio_pts=('PTS_PORJOGO', 'std'),
         )
         .query('temporadas >= 4 and media_pts >= 5')
-        .sort_values('desvio_pts')
+        .reset_index()
+        .sort_values(['desvio_pts', 'Jogador'])
         .round(2)
         .head(10)
-        .reset_index()
     )
 
     col_q12_chart, col_q12_tbl = st.columns([1.5, 1])
@@ -1001,8 +1014,7 @@ elif page == "📈 Consistencia e Evolucao":
         cons_chart = consistencia.sort_values('desvio_pts', ascending=False)
         fig_q12 = px.bar(
             cons_chart, x='desvio_pts', y='Jogador', orientation='h',
-            color='desvio_pts',
-            color_continuous_scale=[[0, '#4ECDC4'], [0.5, '#FFD700'], [1, '#FF6B35']],
+            color_discrete_sequence=['#4ECDC4'],
             text=cons_chart['desvio_pts'].apply(lambda x: f"{x:.2f}"),
             hover_data=['temporadas', 'media_pts'],
         )
@@ -1028,18 +1040,17 @@ elif page == "📈 Consistencia e Evolucao":
 
     # ── Q13: Indice de Qualidade Tecnica (multi-line) ──
     section_header("📊 Nivel Tecnico da Liga por Temporada (Q13)")
-    st.markdown("*Indice composto: eficiencia, pontuacao, aproveitamento 2P e 3P (normalizados 0-1).*")
+    st.markdown("*Indice composto: soma de eficiencia, pontuacao, aproveitamento 2P e 3P normalizados (escala 0–4). Melhor temporada: 2009-10.*")
 
     filtro_tecnico = df[df['JO_TOTAL'] >= 15]
     nivel_tecnico = (
         filtro_tecnico.groupby('Temporada')
         .agg(
             media_ef=('EF_PORJOGO', 'mean'),
-            media_pts=('Pts_PORJOGO', 'mean'),
+            media_pts=('PTS_PORJOGO', 'mean'),
             media_2p_pct=('2P%_PORJOGO', 'mean'),
             media_3p_pct=('3P%_PORJOGO', 'mean'),
         )
-        .round(2)
     )
     for col in ['media_ef', 'media_pts', 'media_2p_pct', 'media_3p_pct']:
         rng = nivel_tecnico[col].max() - nivel_tecnico[col].min()
@@ -1049,51 +1060,49 @@ elif page == "📈 Consistencia e Evolucao":
             nivel_tecnico[f'{col}_norm'] = (nivel_tecnico[col] - nivel_tecnico[col].min()) / rng
 
     nivel_tecnico['indice_qualidade'] = (
-        (nivel_tecnico['media_ef_norm'] + nivel_tecnico['media_pts_norm'] +
-         nivel_tecnico['media_2p_pct_norm'] + nivel_tecnico['media_3p_pct_norm']) / 4
+        nivel_tecnico['media_ef_norm'] + nivel_tecnico['media_pts_norm'] +
+        nivel_tecnico['media_2p_pct_norm'] + nivel_tecnico['media_3p_pct_norm']
     ).round(3)
 
     nt = nivel_tecnico.reset_index()
 
-    fig_q13 = go.Figure()
+    col_q13a, col_q13b = st.columns([1.6, 1])
 
-    # Component traces
-    components = {
-        'Eficiencia (norm)': ('media_ef_norm', '#FF6B35'),
-        'Pontuacao (norm)': ('media_pts_norm', '#FFD700'),
-        'Aprov. 2P (norm)': ('media_2p_pct_norm', '#4ECDC4'),
-        'Aprov. 3P (norm)': ('media_3p_pct_norm', '#45B7D1'),
-    }
-    for name, (col, color) in components.items():
-        fig_q13.add_trace(go.Scatter(
-            x=nt['Temporada'], y=nt[col],
-            mode='lines+markers',
-            name=name,
-            line=dict(color=color, width=2, dash='dot'),
-            marker=dict(size=6),
-            opacity=0.7,
-            hovertemplate=f'<b>{name}</b><br>%{{x}}: %{{y:.3f}}<extra></extra>',
+    with col_q13a:
+        fig_q13 = go.Figure()
+        components = {
+            'Eficiencia (norm)': ('media_ef_norm', '#3987e5'),
+            'Pontuacao (norm)': ('media_pts_norm', '#c98500'),
+            'Aprov. 2P (norm)': ('media_2p_pct_norm', '#008300'),
+            'Aprov. 3P (norm)': ('media_3p_pct_norm', '#d55181'),
+        }
+        for name, (col, color) in components.items():
+            fig_q13.add_trace(go.Scatter(
+                x=nt['Temporada'], y=nt[col],
+                mode='lines+markers', name=name,
+                line=dict(color=color, width=2), marker=dict(size=6, color=color),
+                hovertemplate=f'<b>{name}</b><br>%{{x}}: %{{y:.3f}}<extra></extra>',
+            ))
+        apply_chart_layout(fig_q13, "Componentes Normalizados (0-1)", height=480)
+        fig_q13.update_xaxes(type='category', categoryorder='array', categoryarray=nt['Temporada'].tolist(), tickangle=-45)
+        fig_q13.update_layout(legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='center', x=0.5, font=dict(size=11)))
+        st.plotly_chart(fig_q13, use_container_width=True)
+
+    with col_q13b:
+        fig_q13c = go.Figure(go.Scatter(
+            x=nt['Temporada'], y=nt['indice_qualidade'],
+            mode='lines+markers', line=dict(color='#FF6B35', width=3),
+            marker=dict(size=8, color='#FF6B35'), fill='tozeroy', fillcolor='rgba(255, 107, 53, 0.10)',
+            hovertemplate='<b>%{x}</b><br>Indice: %{y:.3f}<extra></extra>',
         ))
-
-    # Composite index - thicker line
-    fig_q13.add_trace(go.Scatter(
-        x=nt['Temporada'], y=nt['indice_qualidade'],
-        mode='lines+markers',
-        name='Indice Composto',
-        line=dict(color='#FFFFFF', width=4),
-        marker=dict(size=10, color='#FF6B35', line=dict(width=2, color='#FFD700')),
-        hovertemplate='<b>Indice Composto</b><br>%{x}: %{y:.3f}<extra></extra>',
-    ))
-
-    apply_chart_layout(fig_q13, "Evolucao dos Componentes do Nivel Tecnico", height=520)
-    fig_q13.update_xaxes(type='category', categoryorder='array', categoryarray=nt['Temporada'].tolist(), tickangle=-45)
-    fig_q13.update_layout(
-        legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='center', x=0.5, font=dict(size=11)),
-    )
-    st.plotly_chart(fig_q13, use_container_width=True)
+        apply_chart_layout(fig_q13c, "Indice Composto (0-4)", height=480, showlegend=False)
+        fig_q13c.update_xaxes(type='category', categoryorder='array', categoryarray=nt['Temporada'].tolist(), tickangle=-45)
+        st.plotly_chart(fig_q13c, use_container_width=True)
 
     # Ranking table
     ranking_nt = nt[['Temporada', 'media_ef', 'media_pts', 'media_2p_pct', 'media_3p_pct', 'indice_qualidade']].copy()
+    for c in ['media_ef', 'media_pts', 'media_2p_pct', 'media_3p_pct']:
+        ranking_nt[c] = ranking_nt[c].round(2)
     ranking_nt = ranking_nt.sort_values('indice_qualidade', ascending=False).reset_index(drop=True)
     ranking_nt.columns = ['Temporada', 'Media Efic.', 'Media Pts', 'Aprov. 2P (%)', 'Aprov. 3P (%)', 'Indice']
     st.markdown("**Ranking de Temporadas por Nivel Tecnico:**")
@@ -1112,30 +1121,22 @@ elif page == "📈 Consistencia e Evolucao":
 
     fig_timeline = go.Figure()
 
-    equipes_unicas = campeoes_timeline['Equipe'].unique()
-    color_map = {eq: COLORS[i % len(COLORS)] for i, eq in enumerate(equipes_unicas)}
-
-    for equipe in equipes_unicas:
-        subset = campeoes_timeline[campeoes_timeline['Equipe'] == equipe]
-        fig_timeline.add_trace(go.Scatter(
-            x=subset['Temporada'],
-            y=subset['AP(%)'],
-            mode='markers+text',
-            name=equipe,
-            marker=dict(size=18, color=color_map[equipe], line=dict(width=2, color='white'), symbol='diamond'),
-            text=subset['Equipe'],
-            textposition='top center',
-            textfont=dict(size=10, color='#e0e0e0'),
-            hovertemplate='<b>%{text}</b><br>Temporada: %{x}<br>Aproveitamento: %{y}%<extra></extra>',
-        ))
+    fig_timeline.add_trace(go.Scatter(
+        x=campeoes_timeline['Temporada'],
+        y=campeoes_timeline['AP(%)'],
+        mode='markers+text',
+        name='Campeao',
+        marker=dict(size=16, color='#FF6B35', line=dict(width=2, color='white'), symbol='diamond'),
+        text=campeoes_timeline['Equipe'],
+        textposition='top center',
+        textfont=dict(size=10, color='#e0e0e0'),
+        hovertemplate='<b>%{text}</b><br>Temporada: %{x}<br>Aproveitamento: %{y}%<extra></extra>',
+    ))
 
     todas_temporadas = sorted(campeoes_timeline['Temporada'].unique().tolist())
-    apply_chart_layout(fig_timeline, "Campeoes do NBB e Aproveitamento (%)", height=450)
+    apply_chart_layout(fig_timeline, "Campeoes do NBB e Aproveitamento (%)", height=450, showlegend=False)
     fig_timeline.update_xaxes(type='category', categoryorder='array', categoryarray=todas_temporadas, tickangle=-45)
-    fig_timeline.update_layout(
-        yaxis_title='Aproveitamento (%)',
-        legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='center', x=0.5, font=dict(size=11)),
-    )
+    fig_timeline.update_layout(yaxis_title='Aproveitamento (%)')
     st.plotly_chart(fig_timeline, use_container_width=True)
 
     # Table

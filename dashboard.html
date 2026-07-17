@@ -239,6 +239,16 @@
         }
         .chart-grid.single { grid-template-columns: 1fr; }
         .chart-grid.triple { grid-template-columns: repeat(3, 1fr); }
+        .data-note {
+            font-size: 12.5px;
+            color: #a0a0b0;
+            background: rgba(255, 107, 53, 0.07);
+            border-left: 3px solid #FF6B35;
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin: 0 0 14px 0;
+            line-height: 1.5;
+        }
         .chart-card {
             background: #1a1a2e;
             border: 1px solid rgba(255, 107, 53, 0.12);
@@ -733,7 +743,8 @@
 
             <div class="chart-grid">
                 <div class="chart-card">
-                    <h3><span class="card-icon">&#127936;</span> Top 10 Maiores Pontuadores de Todos os Tempos</h3>
+                    <h3><span class="card-icon">&#127936;</span> Top 10 Maiores Pontuadores de Todos os Tempos (por nome)</h3>
+                    <p class="data-note">&#9888; A base identifica atletas apenas pelo primeiro nome: Alex, Jefferson, Arthur e Mineiro somam mais de um jogador. Leia como ranking por nome.</p>
                     <div class="chart-container"><canvas id="chartTopPontuadores"></canvas></div>
                 </div>
                 <div class="chart-card">
@@ -778,12 +789,17 @@
                 <span class="section-icon">&#127919;</span> Analise Tatica
             </h2>
 
-            <div class="chart-grid single">
-                <div class="chart-card full-width">
-                    <h3><span class="card-icon">&#127919;</span> Evolucao de Arremessos de 3 Pontos por Temporada</h3>
-                    <div class="chart-container"><canvas id="chart3pts"></canvas></div>
+            <div class="chart-grid">
+                <div class="chart-card">
+                    <h3><span class="card-icon">&#127919;</span> Tentativas de 3 Pontos por Jogo</h3>
+                    <div class="chart-container"><canvas id="chart3ptsTentativas"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <h3><span class="card-icon">&#128200;</span> Aproveitamento de 3 Pontos (%)</h3>
+                    <div class="chart-container"><canvas id="chart3ptsAproveitamento"></canvas></div>
                 </div>
             </div>
+            <p class="data-note">Tentativas por jogo em alta (2,40 &#8594; 2,81 entre 2008-09 e 2021-22, +17%), aproveitamento estavel em torno de 28%: arremessa-se mais, sem ganho de precisao.</p>
 
             <div class="chart-grid" id="correlationGrid"></div>
 
@@ -818,7 +834,7 @@
                 <span class="section-icon">&#129309;</span> Analise de Times
             </h2>
 
-            <p class="section-subtitle">Jogador Mais Eficiente da Temporada vs Equipe Campea</p>
+            <p class="section-subtitle">Jogador Mais Eficiente da Temporada (eficiencia por jogo, min. 15 jogos) vs Equipe Campea</p>
             <div class="stat-highlight" id="statHighlight"></div>
             <div class="chart-card" style="margin-bottom: 32px;">
                 <div class="table-wrapper">
@@ -845,13 +861,9 @@
             </div>
 
             <p class="section-subtitle">Distribuicao de MVPs por Equipe</p>
-            <div class="chart-grid">
-                <div class="chart-card">
-                    <h3><span class="card-icon">&#127941;</span> MVPs por Equipe - Grafico de Rosca</h3>
-                    <div class="chart-container" style="max-width: 400px; margin: 0 auto;"><canvas id="chartMVPEquipe"></canvas></div>
-                </div>
-                <div class="chart-card">
-                    <h3><span class="card-icon">&#127942;</span> MVPs por Equipe - Barras</h3>
+            <div class="chart-grid single">
+                <div class="chart-card full-width">
+                    <h3><span class="card-icon">&#127942;</span> MVPs por Equipe</h3>
                     <div class="chart-container"><canvas id="chartMVPEquipeBar"></canvas></div>
                 </div>
             </div>
@@ -1013,7 +1025,7 @@ async function main() {
     ]);
 
     // Limpar dados
-    const df = dfRaw.filter(r => r.Jogador && r.Temporada);
+    const df = dfRaw.filter(r => r.Jogador && r.Temporada && r.Jogador !== '#');
     const dfClass = dfClassRaw.filter(r => r.Equipe && r.Temporada);
 
     // ── Metricas gerais ──
@@ -1037,11 +1049,11 @@ async function main() {
     // ============================================================
     // Q2: Records DD e TD
     // ============================================================
-    let recordDD = df[0], recordTD = df[0];
-    df.forEach(r => {
-        if ((r.DD_TOTAL || 0) > (recordDD.DD_TOTAL || 0)) recordDD = r;
-        if ((r.TD_TOTAL || 0) > (recordTD.TD_TOTAL || 0)) recordTD = r;
-    });
+    const maxDD = Math.max(...df.map(r => r.DD_TOTAL || 0));
+    const maxTD = Math.max(...df.map(r => r.TD_TOTAL || 0));
+    const recordsDD = df.filter(r => (r.DD_TOTAL || 0) === maxDD);   // inclui empatados no recorde
+    const recordsTD = df.filter(r => (r.TD_TOTAL || 0) === maxTD);
+    const recordDD = recordsDD[0];
 
     // ============================================================
     // Q3: Top 5 assistentes (min 20 jogos)
@@ -1071,7 +1083,7 @@ async function main() {
             jogador,
             mvps: rows.length,
             temporadas: rows.map(r => r.Temporada).sort().join(', '),
-            pts: round(mean(rows, 'Pts_PORJOGO'), 2),
+            pts: round(mean(rows, 'PTS_PORJOGO'), 2),
             reb: round(mean(rows, 'RT_PORJOGO'), 2),
             ast: round(mean(rows, 'AS_PORJOGO'), 2)
         }))
@@ -1081,14 +1093,14 @@ async function main() {
     // Q6: Correlacao EF vs PTS
     // ============================================================
     const filtro15 = df.filter(r => r.JO_TOTAL >= 15);
-    const corrEfPts = round(corr(filtro15, 'EF_PORJOGO', 'Pts_PORJOGO'), 4);
+    const corrEfPts = round(corr(filtro15, 'EF_PORJOGO', 'PTS_PORJOGO'), 4);
 
     // ============================================================
     // Q7: Top 10 BR/ER ratio
     // ============================================================
     const topBRER = df.filter(r => r.JO_TOTAL >= 15 && r.ER_TOTAL > 0)
         .map(r => ({ ...r, ratio: round(r.BR_TOTAL / r.ER_TOTAL, 2) }))
-        .sort((a, b) => b.ratio - a.ratio)
+        .sort((a, b) => b.ratio - a.ratio || b.BR_TOTAL - a.BR_TOTAL || String(a.Jogador).localeCompare(String(b.Jogador)))
         .slice(0, 10);
 
     // ============================================================
@@ -1105,7 +1117,7 @@ async function main() {
     const eficienteVsCampeao = temporadas.map(t => {
         const rows = filtro15Temp[t] || [];
         if (!rows.length) return null;
-        const best = rows.reduce((a, b) => (b.EF_TOTAL || 0) > (a.EF_TOTAL || 0) ? b : a);
+        const best = rows.reduce((a, b) => (b.EF_PORJOGO || 0) > (a.EF_PORJOGO || 0) ? b : a);
         const camp = campeaoMap[t] || '';
         return { temporada: t, jogador: best.Jogador, equipe: best.Equipe, campeao: camp, match: best.Equipe === camp };
     }).filter(Boolean);
@@ -1118,7 +1130,7 @@ async function main() {
     const teamSeasonGroups = groupBy(df.filter(r => r.JO_TOTAL >= 10), r => r.Equipe + '|||' + r.Temporada);
     const teamAvgs = Object.entries(teamSeasonGroups).map(([key, rows]) => {
         const [equipe, temporada] = key.split('|||');
-        return { Equipe: equipe, Temporada: temporada, Media_Pts_Time: mean(rows, 'Pts_PORJOGO') };
+        return { Equipe: equipe, Temporada: temporada, Media_Pts_Time: mean(rows, 'PTS_PORJOGO') };
     });
     const mergedQ9 = [];
     teamAvgs.forEach(ta => {
@@ -1150,11 +1162,11 @@ async function main() {
     // Q11: Duplo top-10 pts + ast
     // ============================================================
     const filtro20 = df.filter(r => r.JO_TOTAL >= 20);
-    rankWithinGroup(filtro20, 'Temporada', 'Pts_PORJOGO');
+    rankWithinGroup(filtro20, 'Temporada', 'PTS_PORJOGO');
     rankWithinGroup(filtro20, 'Temporada', 'AS_PORJOGO');
     const duploTop10 = filtro20
-        .filter(r => r['_rank_Pts_PORJOGO'] <= 10 && r['_rank_AS_PORJOGO'] <= 10)
-        .sort((a, b) => b.Temporada.localeCompare(a.Temporada) || b.Pts_PORJOGO - a.Pts_PORJOGO);
+        .filter(r => r['_rank_PTS_PORJOGO'] <= 10 && r['_rank_AS_PORJOGO'] <= 10)
+        .sort((a, b) => b.Temporada.localeCompare(a.Temporada) || b.PTS_PORJOGO - a.PTS_PORJOGO);
 
     // ============================================================
     // Q12: Consistencia (min 4 temp, media >= 5)
@@ -1165,11 +1177,11 @@ async function main() {
         .map(([jogador, rows]) => ({
             jogador,
             temporadas: rows.length,
-            media: round(mean(rows, 'Pts_PORJOGO'), 2),
-            desvio: round(std(rows, 'Pts_PORJOGO'), 2)
+            media: round(mean(rows, 'PTS_PORJOGO'), 2),
+            desvio: round(std(rows, 'PTS_PORJOGO'), 2)
         }))
         .filter(c => c.media >= 5)
-        .sort((a, b) => a.desvio - b.desvio)
+        .sort((a, b) => a.desvio - b.desvio || String(a.jogador).localeCompare(String(b.jogador)))
         .slice(0, 10);
 
     // ============================================================
@@ -1178,10 +1190,10 @@ async function main() {
     const grupos13 = groupBy(filtro15, 'Temporada');
     const nivelRaw = temporadas.map(t => ({
         temporada: t,
-        media_ef: round(mean(grupos13[t] || [], 'EF_PORJOGO'), 2),
-        media_pts: round(mean(grupos13[t] || [], 'Pts_PORJOGO'), 2),
-        media_2p: round(mean(grupos13[t] || [], '2P%_PORJOGO'), 2),
-        media_3p: round(mean(grupos13[t] || [], '3P%_PORJOGO'), 2),
+        media_ef: mean(grupos13[t] || [], 'EF_PORJOGO'),
+        media_pts: mean(grupos13[t] || [], 'PTS_PORJOGO'),
+        media_2p: mean(grupos13[t] || [], '2P%_PORJOGO'),
+        media_3p: mean(grupos13[t] || [], '3P%_PORJOGO'),
     }));
     // Normalizar
     ['media_ef', 'media_pts', 'media_2p', 'media_3p'].forEach(col => {
@@ -1190,7 +1202,7 @@ async function main() {
         nivelRaw.forEach(r => { r[col + '_norm'] = (r[col] - mn) / rng; });
     });
     nivelRaw.forEach(r => {
-        r.indice = round((r.media_ef_norm + r.media_pts_norm + r.media_2p_norm + r.media_3p_norm) / 4, 3);
+        r.indice = round(r.media_ef_norm + r.media_pts_norm + r.media_2p_norm + r.media_3p_norm, 3);
     });
 
     // ============================================================
@@ -1206,14 +1218,14 @@ async function main() {
     // ============================================================
     const dom = df.filter(r => r.JO_TOTAL >= 20).map(r => ({ ...r }));
     const domGroups = groupBy(dom, 'Temporada');
-    ['Pts_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO'].forEach(col => {
+    ['PTS_PORJOGO', 'RT_PORJOGO', 'AS_PORJOGO', 'EF_PORJOGO'].forEach(col => {
         Object.values(domGroups).forEach(rows => {
             const m = mean(rows, col), s = std(rows, col) || 1;
             rows.forEach(r => { r['z_' + col] = (r[col] - m) / s; });
         });
     });
-    dom.forEach(r => { r.Indice_Dominancia = round((r.z_Pts_PORJOGO || 0) + (r.z_RT_PORJOGO || 0) + (r.z_AS_PORJOGO || 0) + (r.z_EF_PORJOGO || 0), 3); });
-    const topDominancia = dom.sort((a, b) => b.Indice_Dominancia - a.Indice_Dominancia).slice(0, 10);
+    dom.forEach(r => { r.Indice_Dominancia = round((r.z_PTS_PORJOGO || 0) + (r.z_RT_PORJOGO || 0) + (r.z_AS_PORJOGO || 0) + (r.z_EF_PORJOGO || 0), 3); });
+    const topDominancia = dom.sort((a, b) => b.Indice_Dominancia - a.Indice_Dominancia || String(a.Jogador).localeCompare(String(b.Jogador)) || String(a.Temporada).localeCompare(String(b.Temporada))).slice(0, 10);
 
     // ============================================================
     // Titulos
@@ -1222,38 +1234,40 @@ async function main() {
     campeoes.forEach(c => { tituloCount[c.equipe] = (tituloCount[c.equipe] || 0) + 1; });
     const titulos = Object.entries(tituloCount).map(([equipe, t]) => ({ equipe, titulos: t })).sort((a, b) => b.titulos - a.titulos);
 
-    // Melhor pontuador para KPI
-    const bestScorer = topPontuadores[0];
     const bestMVP = mvps[0];
-    const bestDom = topDominancia[0];
 
     // ============================================================
     // RENDER: KPIs
     // ============================================================
     document.getElementById('kpiGrid').innerHTML = `
         <div class="kpi-card orange"><span class="kpi-icon">&#127942;</span><div class="kpi-value">${nTemporadas}</div><div class="kpi-label">Temporadas Analisadas</div></div>
-        <div class="kpi-card teal"><span class="kpi-icon">&#127941;</span><div class="kpi-value">${bestScorer.pontos.toLocaleString('pt-BR')}</div><div class="kpi-label">Recorde de Pontos (${bestScorer.jogador})</div></div>
-        <div class="kpi-card gold"><span class="kpi-icon">&#11088;</span><div class="kpi-value">${bestMVP.mvps}</div><div class="kpi-label">MVPs ${bestMVP.jogador} (Recorde)</div></div>
-        <div class="kpi-card blue"><span class="kpi-icon">&#128165;</span><div class="kpi-value">${bestDom.Indice_Dominancia.toFixed(2)}</div><div class="kpi-label">Maior Indice Dominancia</div></div>
+        <div class="kpi-card teal"><span class="kpi-icon">&#128202;</span><div class="kpi-value">${totalRegistros.toLocaleString('pt-BR')}</div><div class="kpi-label">Registros Validos</div></div>
+        <div class="kpi-card gold"><span class="kpi-icon">&#127941;</span><div class="kpi-value">${maxDD}</div><div class="kpi-label">Recorde de Duplos-Duplos (${recordDD.Jogador})</div></div>
+        <div class="kpi-card blue"><span class="kpi-icon">&#11088;</span><div class="kpi-value">${bestMVP.mvps}</div><div class="kpi-label">MVPs ${bestMVP.jogador} (Recorde)</div></div>
         <div class="kpi-card green"><span class="kpi-icon">&#127944;</span><div class="kpi-value">${titulos[0].titulos}</div><div class="kpi-label">Titulos do ${titulos[0].equipe}</div></div>
-        <div class="kpi-card orange"><span class="kpi-icon">&#128736;</span><div class="kpi-value">${corrEfPts.toFixed(2)}</div><div class="kpi-label">Correlacao EF vs PTS</div></div>
+        <div class="kpi-card orange"><span class="kpi-icon">&#128736;</span><div class="kpi-value">${corrEfPts.toFixed(2).replace('.', ',')}</div><div class="kpi-label">Correlacao EF vs PTS</div></div>
     `;
 
     // ============================================================
     // RENDER: Records (Q2)
     // ============================================================
+    const fmtRecord = rows => ({
+        nomes: [...new Set(rows.map(r => r.Jogador))].join(' / '),
+        detalhe: rows.map(r => `${r.Equipe} - Temporada ${r.Temporada}`).join('<br>')
+    });
+    const recDD = fmtRecord(recordsDD), recTD = fmtRecord(recordsTD);
     document.getElementById('recordGrid').innerHTML = `
         <div class="record-card">
             <div class="record-label">&#127942; Recorde de Duplos-Duplos (Temporada)</div>
-            <div class="record-value">${recordDD.DD_TOTAL}</div>
-            <div class="record-player">${recordDD.Jogador}</div>
-            <div class="record-detail">${recordDD.Equipe} - Temporada ${recordDD.Temporada}</div>
+            <div class="record-value">${maxDD}</div>
+            <div class="record-player">${recDD.nomes}</div>
+            <div class="record-detail">${recDD.detalhe}</div>
         </div>
         <div class="record-card">
             <div class="record-label">&#11088; Recorde de Triplos-Duplos (Temporada)</div>
-            <div class="record-value">${recordTD.TD_TOTAL}</div>
-            <div class="record-player">${recordTD.Jogador}</div>
-            <div class="record-detail">${recordTD.Equipe} - Temporada ${recordTD.Temporada}</div>
+            <div class="record-value">${maxTD}</div>
+            <div class="record-player">${recTD.nomes}</div>
+            <div class="record-detail">${recTD.detalhe}</div>
         </div>
     `;
 
@@ -1284,17 +1298,15 @@ async function main() {
     // ============================================================
     // RENDER: Comparison (Q10)
     // ============================================================
-    const betterTeam = avgTop4 > avgOthers ? 'Top 4' : 'demais';
     document.getElementById('comparisonGrid').innerHTML = `
         <div class="comparison-card"><div class="comp-label">Top 4 Equipes</div><div class="comp-value" style="color: #4ECDC4;">${avgTop4.toFixed(2).replace('.', ',')}</div><div class="comp-detail">Media de Bolas Recuperadas</div></div>
         <div class="comparison-vs">VS</div>
         <div class="comparison-card"><div class="comp-label">Demais Equipes</div><div class="comp-value" style="color: #FF6B35;">${avgOthers.toFixed(2).replace('.', ',')}</div><div class="comp-detail">Media de Bolas Recuperadas</div></div>
     `;
-    const diff = Math.abs(avgTop4 - avgOthers).toFixed(2).replace('.', ',');
-    const maisGrupo = avgTop4 > avgOthers ? 'Top 4' : 'fora do Top 4';
+    const pctDiffBR = ((avgTop4 / avgOthers - 1) * 100).toFixed(1).replace('.', ',');
     document.getElementById('infoBoxBR').innerHTML = `
         <span class="info-icon">&#128161;</span>
-        <div class="info-text">As equipes ${maisGrupo} possuem uma media de bolas recuperadas <strong>ligeiramente superior</strong> (diferenca de ${diff}). Isso sugere que bolas recuperadas isoladamente nao sao o principal diferencial competitivo para as melhores equipes do NBB.</div>
+        <div class="info-text">O dado <strong>refuta a hipotese</strong>: os times do Top 4 recuperam em media <strong>${avgTop4.toFixed(2).replace('.', ',')}</strong> bolas por temporada, contra <strong>${avgOthers.toFixed(2).replace('.', ',')}</strong> dos demais (${pctDiffBR}%). Roubo de bola, isoladamente, nao e o diferencial competitivo dos melhores times do NBB.</div>
     `;
 
     // ============================================================
@@ -1337,7 +1349,7 @@ async function main() {
 
     // Duplo top10 (Q11)
     document.getElementById('tblDuplo').innerHTML = duploTop10.map(d =>
-        `<tr><td><strong>${d.Jogador}</strong></td><td style="font-size: 12px;">${d.Equipe}</td><td style="color: ${COLORS.orange};">${d.Temporada}</td><td>${d.Pts_PORJOGO.toFixed(2)}</td><td>${d.AS_PORJOGO.toFixed(2)}</td></tr>`
+        `<tr><td><strong>${d.Jogador}</strong></td><td style="font-size: 12px;">${d.Equipe}</td><td style="color: ${COLORS.orange};">${d.Temporada}</td><td>${d.PTS_PORJOGO.toFixed(2)}</td><td>${d.AS_PORJOGO.toFixed(2)}</td></tr>`
     ).join('');
 
     // Consistentes (Q12)
@@ -1364,7 +1376,7 @@ async function main() {
         type: 'bar',
         data: {
             labels: titulos.map(t => t.equipe),
-            datasets: [{ label: 'Titulos', data: titulos.map(t => t.titulos), backgroundColor: PALETTE.slice(0, titulos.length), borderColor: PALETTE.slice(0, titulos.length), borderWidth: 1, borderRadius: 8, borderSkipped: false }]
+            datasets: [{ label: 'Titulos', data: titulos.map(t => t.titulos), backgroundColor: COLORS.orange, borderRadius: 8, borderSkipped: false }]
         },
         options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { display: false } } } }
     });
@@ -1374,7 +1386,7 @@ async function main() {
         type: 'bar',
         data: {
             labels: mvps.map(m => m.jogador),
-            datasets: [{ label: 'MVPs', data: mvps.map(m => m.mvps), backgroundColor: mvps.map((_, i) => i === 0 ? COLORS.gold : i === 1 ? COLORS.orange : COLORS.tealLight), borderColor: mvps.map((_, i) => i === 0 ? COLORS.gold : i === 1 ? COLORS.orange : COLORS.teal), borderWidth: 1, borderRadius: 6, borderSkipped: false }]
+            datasets: [{ label: 'MVPs', data: mvps.map(m => m.mvps), backgroundColor: COLORS.orange, borderRadius: 6, borderSkipped: false }]
         },
         options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.03)' } }, y: { grid: { display: false } } } }
     });
@@ -1384,7 +1396,7 @@ async function main() {
         type: 'line',
         data: {
             labels: nivelRaw.map(n => n.temporada),
-            datasets: [{ label: 'Indice de Nivel Tecnico', data: nivelRaw.map(n => n.indice), borderColor: COLORS.orange, backgroundColor: COLORS.orangeLight, fill: true, tension: 0.4, pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: COLORS.orange, pointBorderColor: '#1a1a2e', pointBorderWidth: 2 }]
+            datasets: [{ label: 'Indice de Nivel Tecnico (0-4)', data: nivelRaw.map(n => n.indice), borderColor: COLORS.orange, backgroundColor: COLORS.orangeLight, fill: true, tension: 0.4, pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: COLORS.orange, pointBorderColor: '#1a1a2e', pointBorderWidth: 2 }]
         },
         options: { responsive: true, plugins: { legend: { display: true, position: 'top' } }, scales: { y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { color: 'rgba(255,255,255,0.03)' } } } }
     });
@@ -1394,7 +1406,7 @@ async function main() {
         type: 'bar',
         data: {
             labels: topPontuadores.map(p => p.jogador),
-            datasets: [{ label: 'Pontos Totais', data: topPontuadores.map(p => p.pontos), backgroundColor: topPontuadores.map((_, i) => `rgba(255, 107, 53, ${1 - i * 0.07})`), borderColor: COLORS.orange, borderWidth: 1, borderRadius: 8, borderSkipped: false }]
+            datasets: [{ label: 'Pontos Totais', data: topPontuadores.map(p => p.pontos), backgroundColor: COLORS.orange, borderRadius: 8, borderSkipped: false }]
         },
         options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.03)' } }, y: { grid: { display: false } } } }
     });
@@ -1404,29 +1416,28 @@ async function main() {
         type: 'bar',
         data: {
             labels: topDominancia.map(d => d.Jogador + ' (' + d.Temporada + ')'),
-            datasets: [{ label: 'Indice de Dominancia', data: topDominancia.map(d => d.Indice_Dominancia), backgroundColor: topDominancia.map((_, i) => i < 3 ? COLORS.gold : i < 6 ? COLORS.teal : COLORS.blue), borderRadius: 6, borderSkipped: false }]
+            datasets: [{ label: 'Indice de Dominancia', data: topDominancia.map(d => d.Indice_Dominancia), backgroundColor: COLORS.orange, borderRadius: 6, borderSkipped: false }]
         },
         options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.03)' } }, y: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
     });
 
-    // 3pts Evolution
-    new Chart(document.getElementById('chart3pts'), {
+    // 3pts: tentativas (barras) e aproveitamento (linha) — graficos separados, um eixo cada
+    new Chart(document.getElementById('chart3ptsTentativas'), {
         type: 'bar',
         data: {
             labels: evolucao3pts.map(e => e.temporada),
-            datasets: [
-                { type: 'bar', label: 'Media Tentados/Jogo', data: evolucao3pts.map(e => e.tentados), backgroundColor: COLORS.orangeLight, borderColor: COLORS.orange, borderWidth: 1, borderRadius: 6, borderSkipped: false, yAxisID: 'y' },
-                { type: 'line', label: 'Aproveitamento (%)', data: evolucao3pts.map(e => e.aproveitamento), borderColor: COLORS.teal, backgroundColor: COLORS.tealLight, tension: 0.4, pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: COLORS.teal, pointBorderColor: '#1a1a2e', pointBorderWidth: 2, fill: false, yAxisID: 'y1' }
-            ]
+            datasets: [{ label: 'Tentativas de 3/Jogo', data: evolucao3pts.map(e => e.tentados), backgroundColor: COLORS.orange, borderRadius: 4, borderSkipped: false }]
         },
-        options: {
-            responsive: true, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'top' } },
-            scales: {
-                y: { beginAtZero: true, position: 'left', title: { display: true, text: 'Tentados/Jogo', color: COLORS.orange }, grid: { color: 'rgba(255,255,255,0.03)' } },
-                y1: { position: 'right', title: { display: true, text: 'Aproveitamento (%)', color: COLORS.teal }, grid: { drawOnChartArea: false }, min: 24, max: 33 },
-                x: { grid: { color: 'rgba(255,255,255,0.03)' } }
-            }
-        }
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, title: { display: true, text: 'Tentativas por jogo' }, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } } }
+    });
+
+    new Chart(document.getElementById('chart3ptsAproveitamento'), {
+        type: 'line',
+        data: {
+            labels: evolucao3pts.map(e => e.temporada),
+            datasets: [{ label: 'Aproveitamento (%)', data: evolucao3pts.map(e => e.aproveitamento), borderColor: COLORS.teal, backgroundColor: COLORS.tealLight, tension: 0.3, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS.teal, pointBorderColor: '#1a1a2e', pointBorderWidth: 2, fill: false }]
+        },
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: 'Aproveitamento (%)' }, grid: { color: 'rgba(255,255,255,0.03)' }, min: 24, max: 33 }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } } }
     });
 
     // BR/ER Chart
@@ -1435,29 +1446,19 @@ async function main() {
         data: {
             labels: topBRER.map(b => b.Jogador),
             datasets: [
-                { label: 'Bolas Recuperadas', data: topBRER.map(b => b.BR_TOTAL), backgroundColor: COLORS.tealLight, borderColor: COLORS.teal, borderWidth: 1, borderRadius: 4, borderSkipped: false },
-                { label: 'Erros', data: topBRER.map(b => b.ER_TOTAL), backgroundColor: COLORS.redLight, borderColor: COLORS.red, borderWidth: 1, borderRadius: 4, borderSkipped: false }
+                { label: 'Bolas Recuperadas', data: topBRER.map(b => b.BR_TOTAL), backgroundColor: '#008300', borderRadius: 4, borderSkipped: false },
+                { label: 'Erros', data: topBRER.map(b => b.ER_TOTAL), backgroundColor: '#e66767', borderRadius: 4, borderSkipped: false }
             ]
         },
         options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
     });
 
-    // MVPs por Equipe (Doughnut)
-    new Chart(document.getElementById('chartMVPEquipe'), {
-        type: 'doughnut',
-        data: {
-            labels: mvpsPorEquipe.map(m => m.equipe),
-            datasets: [{ data: mvpsPorEquipe.map(m => m.total), backgroundColor: PALETTE.slice(0, mvpsPorEquipe.length), borderColor: '#1a1a2e', borderWidth: 3, hoverBorderColor: '#fff', hoverBorderWidth: 2 }]
-        },
-        options: { responsive: true, cutout: '55%', plugins: { legend: { position: 'bottom', labels: { padding: 12, font: { size: 12 } } } } }
-    });
-
-    // MVPs por Equipe (Bar)
+        // MVPs por Equipe (Bar)
     new Chart(document.getElementById('chartMVPEquipeBar'), {
         type: 'bar',
         data: {
             labels: mvpsPorEquipe.map(m => m.equipe),
-            datasets: [{ label: 'MVPs', data: mvpsPorEquipe.map(m => m.total), backgroundColor: PALETTE.slice(0, mvpsPorEquipe.length), borderRadius: 8, borderSkipped: false }]
+            datasets: [{ label: 'MVPs', data: mvpsPorEquipe.map(m => m.total), backgroundColor: COLORS.orange, borderRadius: 8, borderSkipped: false }]
         },
         options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { display: false } } } }
     });
@@ -1474,7 +1475,7 @@ async function main() {
         <span class="info-icon">&#128202;</span>
         <div class="info-text">
             <strong style="color: #FF6B35; font-size: 20px;">${classMedia.toFixed(1)}o lugar</strong> — Classificacao media do time do MVP.<br>
-            Os MVPs jogam em times que terminam, em media, na <strong>${classMedia.toFixed(1)}a posicao</strong> — indicando que o premio individual esta fortemente associado ao sucesso coletivo.
+            Os MVPs jogam em times que terminam, em media, na <strong>${classMedia.toFixed(1)}a posicao</strong> — e em <strong>${mvpClassData.filter(r => r.classificacao === 1).length} de ${mvpClassData.length}</strong> temporadas o MVP estava no 1o colocado. O premio individual anda junto do sucesso coletivo.
         </div>
     `;
 
@@ -1488,8 +1489,8 @@ async function main() {
         data: {
             labels: consistentes.map(c => c.jogador),
             datasets: [
-                { label: 'Media de Pontos', data: consistentes.map(c => c.media), backgroundColor: COLORS.orangeLight, borderColor: COLORS.orange, borderWidth: 1, borderRadius: 4, borderSkipped: false },
-                { label: 'Desvio Padrao', data: consistentes.map(c => c.desvio), backgroundColor: COLORS.tealLight, borderColor: COLORS.teal, borderWidth: 1, borderRadius: 4, borderSkipped: false }
+                { label: 'Media de Pontos', data: consistentes.map(c => c.media), backgroundColor: '#3987e5', borderRadius: 4, borderSkipped: false },
+                { label: 'Desvio Padrao', data: consistentes.map(c => c.desvio), backgroundColor: '#c98500', borderRadius: 4, borderSkipped: false }
             ]
         },
         options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.03)' } }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } } }
@@ -1501,17 +1502,17 @@ async function main() {
         data: {
             labels: nivelRaw.map(n => n.temporada),
             datasets: [
-                { label: 'Eficiencia (norm)', data: nivelRaw.map(n => round(n.media_ef_norm, 3)), borderColor: COLORS.orange, backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS.orange, borderWidth: 2, borderDash: [4, 4] },
-                { label: 'Pontuacao (norm)', data: nivelRaw.map(n => round(n.media_pts_norm, 3)), borderColor: COLORS.gold, backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS.gold, borderWidth: 2, borderDash: [4, 4] },
-                { label: 'Aprov. 2P (norm)', data: nivelRaw.map(n => round(n.media_2p_norm, 3)), borderColor: COLORS.teal, backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS.teal, borderWidth: 2, borderDash: [4, 4] },
-                { label: 'Aprov. 3P (norm)', data: nivelRaw.map(n => round(n.media_3p_norm, 3)), borderColor: COLORS.blue, backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS.blue, borderWidth: 2, borderDash: [4, 4] },
-                { label: 'Indice Composto', data: nivelRaw.map(n => n.indice), borderColor: '#ffffff', backgroundColor: 'transparent', tension: 0.4, pointRadius: 6, pointHoverRadius: 9, pointBackgroundColor: COLORS.orange, pointBorderColor: COLORS.gold, pointBorderWidth: 2, borderWidth: 3 }
+                { label: 'Eficiencia (norm)', data: nivelRaw.map(n => round(n.media_ef_norm, 3)), borderColor: '#3987e5', backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#3987e5', borderWidth: 2, borderDash: [4, 4] },
+                { label: 'Pontuacao (norm)', data: nivelRaw.map(n => round(n.media_pts_norm, 3)), borderColor: '#c98500', backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#c98500', borderWidth: 2, borderDash: [4, 4] },
+                { label: 'Aprov. 2P (norm)', data: nivelRaw.map(n => round(n.media_2p_norm, 3)), borderColor: '#008300', backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#008300', borderWidth: 2, borderDash: [4, 4] },
+                { label: 'Aprov. 3P (norm)', data: nivelRaw.map(n => round(n.media_3p_norm, 3)), borderColor: '#d55181', backgroundColor: 'transparent', tension: 0.4, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#d55181', borderWidth: 2, borderDash: [4, 4] },
+                { label: 'Indice Composto (0-4)', data: nivelRaw.map(n => n.indice), borderColor: '#ffffff', backgroundColor: 'transparent', tension: 0.4, pointRadius: 6, pointHoverRadius: 9, pointBackgroundColor: COLORS.orange, pointBorderColor: '#ffffff', pointBorderWidth: 2, borderWidth: 3 }
             ]
         },
         options: {
             responsive: true, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'top' } },
             scales: {
-                y: { title: { display: true, text: 'Valor Normalizado (0-1)', color: COLORS.teal }, grid: { color: 'rgba(255,255,255,0.03)' }, min: 0, max: 1 },
+                y: { title: { display: true, text: 'Normalizado (0-1) / Indice (0-4)' }, grid: { color: 'rgba(255,255,255,0.03)' }, min: 0, max: 4 },
                 x: { grid: { color: 'rgba(255,255,255,0.03)' } }
             }
         }
@@ -1525,7 +1526,7 @@ async function main() {
             datasets: [{
                 label: 'Aproveitamento (%)',
                 data: campeoes.map(c => c.ap),
-                backgroundColor: campeoes.map(c => teamColors[c.equipe] || COLORS.green),
+                backgroundColor: COLORS.orange,
                 borderRadius: 6, borderSkipped: false
             }]
         },
